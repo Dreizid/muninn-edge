@@ -7,7 +7,13 @@ authors = [
     { name = "Andrei Adolfo", email = "127655251+Dreizid@users.noreply.github.com" }
 ]
 requires-python = ">=3.13"
-dependencies = []
+dependencies = [
+    "kokoro-onnx>=0.6.1",
+    "numpy>=2.5.4",
+    "ollama>=0.6.3",
+    "pydantic>=2.14.2",
+    "sounddevice>=0.5.6",
+]
 
 [project.scripts]
 butler = "butler:main"
