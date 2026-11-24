@@ -1,9 +1,13 @@
 from ollama import chat
 
-from models.models import Intent
+from butler.models.models import Intent
+from butler.tools.registry import domain_descriptions
 
-ROUTER_SYSTEM_PROMPT = """
+ROUTER_SYSTEM_PROMPT = f"""
 You are a routing agent. Map the current request to a domain.
+
+AVAILABLE DOMAINS:
+{domain_descriptions}
 
 IMPORTANT:
 - 'active_goal' tells you what was discussed previously so you can resolve pronouns like 'there' or 'it'.
