@@ -11,10 +11,10 @@ from .place import CityInfo, CountryInfo, place_service
 DEFAULT_DOMAIN = Domain.GEOGRAPHY
 
 
-class ResolveCityCall(BaseToolCall):
-    """LLM tool call schema for resolving city metadata."""
+class GetCityInfoCall(BaseToolCall):
+    """LLM tool call schema for getting city metadata."""
 
-    tool_name: Literal["resolve_city"]
+    tool_name: Literal["get_city_info"]
     query: str = Field(description='Exact city name only (e.g., "Paris", "Tokyo").')
     country_code: str | None = Field(
         default=None,
@@ -24,23 +24,31 @@ class ResolveCityCall(BaseToolCall):
 
 @registry.register(
     domain=DEFAULT_DOMAIN,
-    description="Gets coordinates, timezone, and population for a city.",
-    call_schema=ResolveCityCall,
+    description=(
+        "Gets location, coordinates, timezone, and population for a specific city. "
+        "Do NOT use for countries or 'what is the capital of...' questions."
+    ),
+    call_schema=GetCityInfoCall,
 )
-def resolve_city_tool(call: ResolveCityCall) -> CityInfo | None:
+def get_city_info_tool(call: GetCityInfoCall) -> CityInfo | None:
     """Thin adapter connecting the validated LLM schema to the core Python API."""
     return place_service.resolve_city(query=call.query, country_code=call.country_code)
 
 
-class ResolveCountryCall(BaseToolCall):
-    tool_name: Literal["resolve_country"]
-    query: str = Field("")
+class GetCountryInfoCall(BaseToolCall):
+    """LLM tool call schema for getting country metadata."""
+
+    tool_name: Literal["get_country_info"]
+    query: str = Field(description='Exact country name only (e.g., "Japan", "Brazil").')
 
 
 @registry.register(
     domain=DEFAULT_DOMAIN,
-    description="Gets capital city, continent, ISO-2 code, and primary timezone for a country.",
-    call_schema=ResolveCountryCall,
+    description=(
+        "Gets a country's capital city, continent, and ISO-2 code. "
+        "Use for 'what is the capital of <country>?' or country-level facts."
+    ),
+    call_schema=GetCountryInfoCall,
 )
-def resolve_country_tool(call: ResolveCountryCall) -> CountryInfo | None:
+def get_country_info_tool(call: GetCountryInfoCall) -> CountryInfo | None:
     return place_service.resolve_country(call.query)

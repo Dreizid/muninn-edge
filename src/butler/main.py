@@ -4,7 +4,7 @@ from butler.audio import tts
 from butler.models.enums import Domain
 from butler.models.models import BaseToolOutput
 from butler.router import intent_router
-from butler.tool_selector import select_tools
+from butler.tool_selector import select_tools, generate_args
 from butler.tools.registry import AVAILABLE_TOOLS, registry
 
 # voice = tts.VoiceSynthesizer()
@@ -55,8 +55,9 @@ def main():
             print("[Execution] Running tools...")
             for tool in tools:
                 tool_output = registry.execute(tool)
-                tool_outputs.append(tool_output.to_context_str())
-                print(f"[Tool Output:] {tool_output.to_context_str()}")
+                if tool_output is not None:
+                    tool_outputs.append(tool_output.to_context_str())
+                    print(f"[Tool Output:] {tool_output.to_context_str()}")
 
         context_parts = []
         if active_goal:

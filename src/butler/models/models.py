@@ -81,7 +81,14 @@ class BaseToolOutput(BaseModel, ABC):
 
 
 class BaseToolCall(BaseModel):
-    rationale: str = Field("")
+    rationale: str = Field(
+        description="Brief explanation of why these arguments were extracted from the query."
+    )
 
     def to_kwargs(self) -> dict:
         return self.model_dump(exclude={"rationale", "tool_name"}, exclude_none=True)
+
+
+class ToolSelection(BaseModel):
+    rationale: str
+    tools: list[BaseToolCall]

@@ -18,5 +18,5 @@ class ToolEnum(str, Enum):
     """Available tool function names recognized by dispatchers."""
 
     GET_CURRENT_TIME = "get_current_time"
-    RESOLVE_CITY = "resolve_city"
-    RESOLVE_COUNTRY = "resolve_country"
+    GET_CITY_INFO = "get_city_info"
+    GET_COUNTRY_INFO = "get_country_info"

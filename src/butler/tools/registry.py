@@ -1,4 +1,4 @@
-from typing import Annotated, Any, Callable, Union, get_args
+from typing import Annotated, Any, Callable, Literal, Union, get_args
 
 from pydantic import BaseModel, Field, create_model
 
@@ -76,8 +76,8 @@ class RegisteredTool(BaseModel):
         arg_lines: list[str] = []
 
         for field_name, field_info in self.call_schema.model_fields.items():
-            # Skip the discriminator tag since the tool header already states the name
-            if field_name == "tool_name":
+            # Skip internal/discriminator fields that are not tool arguments
+            if field_name in ("tool_name", "rationale"):
                 continue
 
             # Extract readable type name (fallback to str(annotation) for unions like `str | None`)
@@ -128,6 +128,9 @@ class ToolRegistry:
     def get_by_domain(self, domain: str) -> list[RegisteredTool]:
         return [t for t in self._tools.values() if t.domain == domain.upper()]
 
+    def get_tool(self, name: str) -> RegisteredTool:
+        return self._tools[name]
+
     def execute(self, call: type[BaseToolCall]) -> Any:
         tool = self._tools[call.tool_name]
         return tool.func(call)
@@ -136,21 +139,17 @@ class ToolRegistry:
         if domain in self._selection_models:
             return self._selection_models[domain]
 
-        domain_tools = self.get_by_domain(domain)
+        domain_tools: list[RegisteredTool] = self.get_by_domain(domain)
         if not domain_tools:
             raise ValueError(f"No tools registered for domain: {domain}")
 
-        schemas = tuple(tool.call_schema for tool in domain_tools)
-
-        if len(schemas) == 1:
-            call_type = schemas[0]
-        else:
-            call_type = Annotated[Union[schemas], Field(discriminator="tool_name")]
+        tool_names = [tool.name for tool in domain_tools]
+        ToolNameEnum = Literal[*tool_names]
 
         model = create_model(
             f"{domain}Selection",
             rationale=(str, ...),
-            tools=(list[call_type], ...),  # type: ignore[valid-type]
+            tools=(list[ToolNameEnum], ...),  # type: ignore[valid-type]
         )
         self._selection_models[domain] = model
         return model

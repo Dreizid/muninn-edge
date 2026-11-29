@@ -8,10 +8,12 @@ authors = [
 ]
 requires-python = ">=3.13"
 dependencies = [
+    "httpx>=0.28.1",
     "kokoro-onnx>=0.6.1",
     "numpy>=2.5.4",
     "ollama>=0.6.3",
     "pydantic>=2.14.2",
+    "pytest>=9.2.0",
     "sounddevice>=0.5.6",
 ]
 
@@ -21,3 +23,8 @@ butler = "butler.main:main"
 [build-system]
 requires = ["uv_build>=0.13.1,<0.14.0"]
 build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+markers = [
+    "slm: tests that invoke the local Ollama SLM",
+]
