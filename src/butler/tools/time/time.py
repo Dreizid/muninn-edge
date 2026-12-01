@@ -32,6 +32,7 @@ class TimeInfo(BaseToolOutput):
         )
 
 
+# TO DO: Remove transceding boundaries, should strictly get the time for the spercified location, any other tool calls and assumptions should be in the wrapper
 def get_current_time(location: str | None = None) -> TimeInfo:
     """
     Gets the current time and date. Use this tool whenever the user asks for the time.
