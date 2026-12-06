@@ -2,7 +2,7 @@ import zoneinfo
 from datetime import datetime
 
 from butler.models.models import BaseToolOutput
-from butler.tools.geography import CityInfo, place_service
+from butler.tools.geography.place import CityInfo, place_service
 
 # TO DO: Extract this to a central config file
 USER_TIMEZONE = "Asia/Manila"

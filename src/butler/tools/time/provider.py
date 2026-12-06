@@ -1,10 +1,7 @@
 from muninn.spec import LocalDomainProvider, ToolResponse
 from pydantic import BaseModel, Field
 
-from butler.models.enums import Domain
 from butler.tools.time.time import get_current_time
-
-DEFAULT_DOMAIN = Domain.TIME
 
 time_provider = LocalDomainProvider(
     domain="TIME",

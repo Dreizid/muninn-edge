@@ -1,16 +1,18 @@
 import ollama
+from muninn.spec import ToolResponse
 
-from butler.audio import tts
-from butler.models.enums import Domain
-from butler.models.models import BaseToolOutput
-from butler.router import intent_router
-from butler.tool_selector import select_tools, generate_args
-from butler.tools.registry import AVAILABLE_TOOLS, registry
+from butler.provider import ProviderManager
+from butler.router import GENERAL_DOMAIN, intent_router
+from butler.tool_selector import select_tools
+from butler.tools.time import time_provider
+from butler.tools.weather import weather_provider
+from butler.tools.geography import geography_provider
 
 # voice = tts.VoiceSynthesizer()
 
+manager = ProviderManager([time_provider, weather_provider, geography_provider])
 
-NON_TOOL_DOMAINS = {Domain.GENERAL_KNOWLEDGE, Domain.CONVERSATION}
+NON_TOOL_DOMAINS = {GENERAL_DOMAIN}
 
 messages = [
     {
@@ -27,46 +29,54 @@ def main():
         if not prompt:
             continue
 
-        router_resp = intent_router(messages, active_goal, prompt)
+        router_resp = intent_router(
+            messages, active_goal, prompt, manager.get_domains()
+        )
         print(f"[Router] {router_resp}")
         active_goal = router_resp.user_intent
 
         messages.append({"role": "user", "content": prompt})
 
         # 3. Select tools across unique active domains
-        tools = []
-        unique_active_domains = {
-            item for item in router_resp.domain if item not in NON_TOOL_DOMAINS
-        }
+        results: list[ToolResponse] = []
+        unique_active_domains = list(
+            dict.fromkeys(
+                item for item in router_resp.domain if item not in NON_TOOL_DOMAINS
+            )
+        )
 
         for domain in unique_active_domains:
             tool_query = (
                 f"{prompt} (Intent: {router_resp.user_intent.replace('_', ' ')})"
             )
-            tool_selection = select_tools(tool_query, domain.value.upper())
-            if tool_selection:
-                print(f"[Tools Selected] {tool_selection.tools}")
-                tools.extend(tool_selection.tools)
+            rationale, requests = select_tools(
+                tool_query, domain.upper(), manager.get_tools(domain)
+            )
+            if requests:
+                print(f"[Tool Selector Result]: {requests} \nRationale: {rationale}")
+                print("[Execution] Running tools...")
+                for request in requests:
+                    results.append(manager.execute(domain, request))
 
-        # 4. Execute tools
-        tool_messages = messages.copy()
-        tool_outputs = []
-        if tools:
-            print("[Execution] Running tools...")
-            for tool in tools:
-                tool_output = registry.execute(tool)
-                if tool_output is not None:
-                    tool_outputs.append(tool_output.to_context_str())
-                    print(f"[Tool Output:] {tool_output.to_context_str()}")
+        print(f"[Tool Output]: {results}")
 
         context_parts = []
         if active_goal:
             context_parts.append(
                 f"Current topic focus: {active_goal.replace('_', ' ')}"
             )
-        if tool_outputs:
-            context_parts.append(f"Current tool data: {', '.join(tool_outputs)}")
+        if results:
+            context_results = []
+            for result in results:
+                if not result.success:
+                    err = result.error or "Unknown tool error"
+                    print(f"Failed executing tool. Error: {err}")
+                    context_results.append(err)
+                elif result.context_prompt:
+                    context_results.append(result.context_prompt)
+            context_parts.append(f"Current tool data: {', '.join(context_results)}")
 
+        tool_messages = messages.copy()
         if context_parts:
             guidance = " ".join(context_parts)
             tool_messages.append(
@@ -77,10 +87,11 @@ def main():
                         "Respond directly and naturally to the user as a butler. "
                         "Do NOT reference 'the context', 'active goal', or discuss format details."
                         "Do NOT volunteer extra details (like the date, day of week, or IANA timezone) unless the user explicitly asked for them. "
+                        "If the tool produced an error DO NOT make up the answer."
                     ),
                 }
             )
-        chat_resp = ollama.chat(model="qwen2.5:3b", messages=tool_messages)
+        chat_resp = ollama.chat(model="qwen2.5:3b-instruct", messages=tool_messages)
         # 5. Generate reply
         assistant_reply = chat_resp["message"]["content"]
         print(assistant_reply)
