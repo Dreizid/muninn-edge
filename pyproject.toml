@@ -28,6 +28,7 @@ build-backend = "uv_build"
 [tool.pytest.ini_options]
 markers = [
     "slm: tests that invoke the local Ollama SLM",
+    "hard: harder edge-case and stress tests kept separate from the base suite",
 ]
 
 [tool.uv.sources]

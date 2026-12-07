@@ -1,90 +1,132 @@
 import pytest
+from muninn.spec import ToolRequest
 
-from butler.models.enums import Domain
-from butler.router import intent_router
+from butler.provider import ProviderManager
+from butler.router import GENERAL_DOMAIN, intent_router
 from butler.tool_selector import select_tools
 
 pytestmark = pytest.mark.slm
 
-NON_TOOL_DOMAINS = {Domain.GENERAL_KNOWLEDGE, Domain.CONVERSATION}
+NON_TOOL_DOMAINS = {GENERAL_DOMAIN}
 
 
 def _route_and_select(
+    manager: ProviderManager,
     prompt: str,
     chat_history: list[dict] | None = None,
     active_goal: str | None = None,
 ):
     """Mirror main.py's SLM routing -> tool-selection handoff without executing tools."""
-    router_resp = intent_router(chat_history or [], active_goal, prompt)
-    selected = []
-    for domain in {d for d in router_resp.domain if d not in NON_TOOL_DOMAINS}:
+    router_resp = intent_router(
+        chat_history or [], active_goal, prompt, manager.get_domains()
+    )
+    selected: list[tuple[str, ToolRequest]] = []
+    unique_active_domains = list(
+        dict.fromkeys(d for d in router_resp.domain if d not in NON_TOOL_DOMAINS)
+    )
+    for domain in unique_active_domains:
         tool_query = f"{prompt} (Intent: {router_resp.user_intent.replace('_', ' ')})"
-        result = select_tools(tool_query, domain.value.upper())
-        if result:
-            selected.extend(result.tools)
+        _rationale, requests = select_tools(
+            tool_query, domain.upper(), manager.get_tools(domain)
+        )
+        selected.extend((domain, req) for req in requests)
     return router_resp, selected
 
 
 @pytest.mark.parametrize(
     ("prompt", "expected_domain", "expected_tool", "expected_location"),
     [
-        ("What time is it?", Domain.TIME, "get_current_time_tool", None),
-        # ("Anong oras na sa Tokyo?", Domain.TIME, "get_current_time_tool", "Tokyo"),
-        ("What is the weather right now?", Domain.WEATHER, "get_current_weather", None),
-        ("How is the weather in Tagaytay?", Domain.WEATHER, "get_current_weather", "Tagaytay"),
-        # ("Kamusta ang panahon sa Cebu?", Domain.WEATHER, "get_current_weather", "Cebu"),
-        # ("Umuulan ba ngayon?", Domain.WEATHER, "get_current_weather", None),
+        ("What time is it?", "time", "get_current_time", None),
+        # ("Anong oras na sa Tokyo?", "time", "get_current_time", "Tokyo"),
+        ("What is the weather right now?", "weather", "get_weather_by_location", None),
+        (
+            "How is the weather in Tagaytay?",
+            "weather",
+            "get_weather_by_location",
+            "Tagaytay",
+        ),
+        # ("Kamusta ang panahon sa Cebu?", "weather", "get_weather_by_location", "Cebu"),
+        # ("Umuulan ba ngayon?", "weather", "get_weather_by_location", None),
     ],
 )
 def test_single_turn_pipeline(
+    provider_manager: ProviderManager,
     prompt: str,
-    expected_domain: Domain,
+    expected_domain: str,
     expected_tool: str,
     expected_location: str | None,
 ) -> None:
-    router_resp, selected = _route_and_select(prompt)
+    router_resp, selected = _route_and_select(provider_manager, prompt)
 
     assert expected_domain in router_resp.domain
-    matching = [call for call in selected if call.tool_name == expected_tool]
+    matching = [req for _domain, req in selected if req.tool_name == expected_tool]
     assert matching, f"Expected {expected_tool}, got {selected} (intent={router_resp})"
+    location = matching[0].args.get("location")
     if expected_location is None:
-        assert matching[0].location in (None, "")
+        assert location in (None, "")
     else:
-        assert matching[0].location is not None
-        assert expected_location.lower() in matching[0].location.lower()
+        assert location is not None
+        assert expected_location.lower() in location.lower()
 
 
-def test_geography_pipeline() -> None:
-    router_resp, selected = _route_and_select("What is the capital of Japan?")
+def test_geography_pipeline(provider_manager: ProviderManager) -> None:
+    router_resp, selected = _route_and_select(
+        provider_manager, "What is the capital of Japan?"
+    )
 
-    assert Domain.GEOGRAPHY in router_resp.domain
+    assert "geography" in router_resp.domain
     assert any(
-        call.tool_name == "get_country_info" and "japan" in call.query.lower()
-        for call in selected
+        req.tool_name == "get_country_info"
+        and "japan" in (req.args.get("query") or "").lower()
+        for _domain, req in selected
     )
 
 
-def test_followup_pronoun_resolves_location_for_tool_selector() -> None:
+def test_followup_pronoun_resolves_location_for_tool_selector(
+    provider_manager: ProviderManager,
+) -> None:
     history = [{"role": "user", "content": "What time is it in Manila?"}]
     router_resp, selected = _route_and_select(
+        provider_manager,
         prompt="How about the weather there?",
         chat_history=history,
         active_goal="get_time_in_manila",
     )
 
-    assert Domain.WEATHER in router_resp.domain
+    assert "weather" in router_resp.domain
     assert "manila" in router_resp.user_intent.lower()
     assert any(
-        call.tool_name == "get_current_weather"
-        and call.location is not None
-        and "manila" in call.location.lower()
-        for call in selected
+        req.tool_name == "get_weather_by_location"
+        and req.args.get("location") is not None
+        and "manila" in req.args["location"].lower()
+        for _domain, req in selected
     )
 
 
-def test_conversation_prompt_selects_no_tools() -> None:
-    # router_resp, selected = _route_and_select("Kamusta ka ngayon?")
-    router_resp, selected = _route_and_select("Hey there, how are you doing?")
+def test_conversation_prompt_selects_no_tools(
+    provider_manager: ProviderManager,
+) -> None:
+    # router_resp, selected = _route_and_select(provider_manager, "Kamusta ka ngayon?")
+    router_resp, selected = _route_and_select(
+        provider_manager, "Hey there, how are you doing?"
+    )
 
-    assert Domain.CONVERSATION in router_resp.domain
+    assert GENERAL_DOMAIN in router_resp.domain
     assert selected == []
+
+
+def test_pipeline_tool_request_executes_cleanly(
+    provider_manager: ProviderManager,
+) -> None:
+    router_resp, selected = _route_and_select(
+        provider_manager, "What is the capital of Japan?"
+    )
+
+    assert "geography" in router_resp.domain
+    assert selected, f"Expected at least one selected tool, got none (intent={router_resp})"
+
+    responses = [provider_manager.execute(domain, req) for domain, req in selected]
+    assert any(
+        resp.success and resp.context_prompt and "Tokyo" in resp.context_prompt
+        for resp in responses
+    ), f"Expected successful geography response mentioning Tokyo, got {responses}"
