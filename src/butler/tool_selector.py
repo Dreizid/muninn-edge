@@ -23,20 +23,26 @@ def _build_intent_schema(tools: list[ToolDefinition]) -> dict:
 
 
 def select_tools(chat_history: str, domain: str, tools: list[ToolDefinition]):
+    if not tools:
+        return "No tools to select from.", []
 
     tool_map = {tool.name: tool for tool in tools}
     tool_specs = "\n".join(f"- {tool.name}: {tool.description}" for tool in tools)
     print(f"[Tool Spec]: {tool_specs}")
 
     system_prompt = (
-        f"You are a precise tool-selection router for the '{domain}' domain.\n"
-        "Select ONLY the tool name(s) needed to answer the user's request.\n"
-        "Do not include tools that do not apply (for example, do not select a country tool for a city question).\n"
-        "Do not skip a needed tool just because you already know the answer.\n"
-        "Only return an empty tools list if none of the available tools can answer the request.\n\n"
-        f"Available Tools:\n{tool_specs}"
+        f"ROLE: You are the tool-selection router for ONLY the '{domain}' domain.\n"
+        f"CONTEXT: The '{domain}' domain is already confirmed for this turn. "
+        "Other routers handle any other domains in the user's message.\n\n"
+        "RULES:\n"
+        f"1. Focus ONLY on the '{domain}' part of the user's request and the '(Intent: ...)' summary.\n"
+        f"2. Even if your tools cannot answer the entire prompt, you MUST select any tool that handles the '{domain}' portion.\n"
+        "3. Ignore parts of the request that belong to other domains; never return an empty list just because another domain's tool is missing.\n"
+        "4. Use the '(Intent: ...)' summary to resolve short follow-ups (e.g., 'How about in Japan?').\n"
+        "5. Do not skip a needed tool just because you think you already know the answer.\n"
+        f"6. Only return an empty list if NO tool below can help with the '{domain}' portion.\n\n"
+        f"AVAILABLE TOOLS:\n{tool_specs}"
     )
-
     response = chat(
         model="qwen2.5:3b-instruct",
         messages=[
@@ -63,17 +69,27 @@ def select_tools(chat_history: str, domain: str, tools: list[ToolDefinition]):
 
 
 def generate_args(prompt: str, tool: ToolDefinition):
+    properties = tool.arg_schema.get("properties", {})
+    required = set(tool.arg_schema.get("required", []))
+    param_lines = [
+        f"- {name} ({'required' if name in required else 'optional'}): {spec.get('description', '')}"
+        for name, spec in properties.items()
+    ]
+    param_block = "\n".join(param_lines) if param_lines else "- None"
+
     system_prompt = (
         f"You are a precise function-calling argument extractor.\n"
         f"Target Tool: {tool.name}\n"
         f"Tool Description: {tool.description}\n\n"
+        f"Parameters:\n{param_block}\n\n"
         f"Task:\n"
         f"Analyze the conversation history and extract the arguments required to call '{tool.name}'.\n\n"
         f"Strict Rules:\n"
         f"1. Output ONLY valid JSON that strictly adheres to the required schema.\n"
-        f"2. Extract values directly from the user's explicit statements or clear context in the chat history.\n"
-        f"3. Do NOT invent, guess, or assume values for missing information.\n"
-        f"4. If an optional parameter is not mentioned, omit it or set it to null as allowed by the schema.\n"
+        f"2. Follow each parameter's description strictly (e.g. extract only the exact entity name, not the full question).\n"
+        f"3. Extract values directly from the user's explicit statements or clear context in the chat history.\n"
+        f"4. Do NOT invent, guess, or assume values for missing information.\n"
+        f"5. If an optional parameter is not mentioned, omit it or set it to null as allowed by the schema.\n"
     )
 
     response = chat(

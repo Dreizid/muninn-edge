@@ -9,7 +9,7 @@ class Intent(BaseModel):
     """Classifies the user's intent to determine if a tool is needed."""
 
     rationale: str = Field(
-        description="State what action or knowledge is needed and explicitly name which domain(s) handle it and why (e.g., 'User wants travel spots, which requires GENERAL_KNOWLEDGE, not a clock or weather tool')."
+        description="State what action or knowledge is needed and explicitly name which domain(s) handle it and why."
     )
     user_intent: str = Field(
         description=(
@@ -26,8 +26,8 @@ class Intent(BaseModel):
 
     domain: list[str] = Field(
         min_length=1,
-        max_length=2,
-        description="Map to the correct domain.",
+        max_length=3,
+        description="Map the current request to one or more relevant domains.",
     )
 
 
@@ -36,14 +36,14 @@ def _build_system_prompt(domains: list[DomainManifest]) -> str:
         f"- {GENERAL_DOMAIN}: Select for casual chit-chat, greetings, personal opinions, philosophy, jokes, or emotional check-ins."
     ]
     for manifest in domains:
-        entry = f"{manifest.name}: {manifest.description}"
+        entry = f"- {manifest.name}: {manifest.description}"
         if manifest.rules:
             entry += f"\n Rules: {manifest.rules}"
         lines.append(entry)
 
     domain_list = "\n".join(lines)
     return f"""
-    You are a routing agent. Map the current request to a domain.
+    You are a routing agent. Map the current request to one or more relevant domains.
 
     AVAILABLE DOMAINS:
     {domain_list}
@@ -52,6 +52,7 @@ def _build_system_prompt(domains: list[DomainManifest]) -> str:
     - 'active_goal' tells you what was discussed previously so you can resolve pronouns like 'there' or 'it'.
     - 'user_intent' MUST describe the NEW action requested in the CURRENT message. 
       For example, if the previous goal was 'query_time', but the user asks 'what are good places to visit?', the new user_intent is 'recommend_places', NOT 'query_time'.
+    - If the current message asks for multiple distinct actions or facts, include ALL matching domains in 'domain'.
 
     CONVERSATIONAL CONTINUATIONS:
     - Prior: "what time is it" -> Message: "how about in japan?"

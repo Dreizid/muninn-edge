@@ -60,6 +60,7 @@ def main():
 
         print(f"[Tool Output]: {results}")
 
+        tool_messages = messages.copy()
         context_parts = []
         if active_goal:
             context_parts.append(
@@ -75,8 +76,16 @@ def main():
                 elif result.context_prompt:
                     context_results.append(result.context_prompt)
             context_parts.append(f"Current tool data: {', '.join(context_results)}")
+        elif unique_active_domains:
+            tool_messages.append(
+                {
+                    "role": "system",
+                    "content": (
+                        "The tool didn't return any results. DO NOT make up random facts. Just answer with I dont know."
+                    ),
+                }
+            )
 
-        tool_messages = messages.copy()
         if context_parts:
             guidance = " ".join(context_parts)
             tool_messages.append(
@@ -88,6 +97,7 @@ def main():
                         "Do NOT reference 'the context', 'active goal', or discuss format details."
                         "Do NOT volunteer extra details (like the date, day of week, or IANA timezone) unless the user explicitly asked for them. "
                         "If the tool produced an error DO NOT make up the answer."
+                        "If the message has Current tool data, ignore any conflicting figures from earlier assistant turns"
                     ),
                 }
             )

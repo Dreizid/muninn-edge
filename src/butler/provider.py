@@ -48,7 +48,7 @@ class ProviderManager:
 
     def execute(self, domain: str, request: ToolRequest) -> ToolResponse:
         route_key = self._get_route_key(domain, request.tool_name)
-        provider = self._tool_providers[route_key]
+        provider = self._tool_providers.get(route_key)
         if provider is None:
             return ToolResponse(
                 success=False,
