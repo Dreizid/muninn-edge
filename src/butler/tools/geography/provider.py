@@ -1,9 +1,7 @@
-from typing import Literal
-
 from muninn.spec import LocalDomainProvider, ToolResponse
 from pydantic import BaseModel, Field
 
-from .place import CountryInfo, place_service
+from .place import place_service
 
 geography_provider = LocalDomainProvider(
     domain="GEOGRAPHY",

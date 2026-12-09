@@ -91,6 +91,12 @@ def test_get_tools_is_case_and_whitespace_insensitive() -> None:
     assert tools[0].name == "echo"
 
 
+def test_get_tools_returns_empty_for_unknown_domain() -> None:
+    manager = ProviderManager([_make_local_provider("ALPHA")])
+
+    assert manager.get_tools("missing") == []
+
+
 def test_execute_routes_case_insensitively() -> None:
     manager = ProviderManager([_make_local_provider("ALPHA", tool_name="echo")])
 

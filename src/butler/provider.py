@@ -44,7 +44,8 @@ class ProviderManager:
         return list(self._manifest.values())
 
     def get_tools(self, domain: str) -> list[ToolDefinition]:
-        return self._manifest[domain.lower().strip()].tools
+        manifest = self._manifest.get(domain.lower().strip())
+        return manifest.tools if manifest else []
 
     def execute(self, domain: str, request: ToolRequest) -> ToolResponse:
         route_key = self._get_route_key(domain, request.tool_name)
