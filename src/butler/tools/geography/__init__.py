@@ -1,4 +1,3 @@
-from . import wrapper  # noqa: F401
-from .place import CityInfo, CountryInfo, place_service
+from .provider import geography_provider
 
-__all__ = ["CityInfo", "CountryInfo", "place_service"]
+__all__ = ["geography_provider"]

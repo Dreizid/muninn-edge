@@ -1,5 +1,7 @@
 import pytest
+from muninn.spec import ToolRequest
 
+from butler.provider import ProviderManager
 from butler.tool_selector import select_tools
 
 pytestmark = pytest.mark.slm
@@ -20,18 +22,26 @@ def _with_intent(prompt: str, intent: str) -> str:
     ],
 )
 def test_select_time_tool(
-    prompt: str, intent: str, expected_location: str | None
+    provider_manager: ProviderManager,
+    prompt: str,
+    intent: str,
+    expected_location: str | None,
 ) -> None:
-    selection = select_tools(_with_intent(prompt, intent), "TIME")
+    rationale, requests = select_tools(
+        _with_intent(prompt, intent), "TIME", provider_manager.get_tools("time")
+    )
 
-    assert len(selection.tools) == 1
-    call = selection.tools[0]
-    assert call.tool_name == "get_current_time_tool"
+    assert rationale.strip()
+    assert len(requests) == 1
+    call = requests[0]
+    assert isinstance(call, ToolRequest)
+    assert call.tool_name == "get_current_time"
+    location = call.args.get("location")
     if expected_location is None:
-        assert call.location in (None, "")
+        assert location in (None, "")
     else:
-        assert call.location is not None
-        assert expected_location.lower() in call.location.lower()
+        assert location is not None
+        assert expected_location.lower() in location.lower()
 
 
 @pytest.mark.parametrize(
@@ -44,54 +54,92 @@ def test_select_time_tool(
     ],
 )
 def test_select_weather_tool(
-    prompt: str, intent: str, expected_location: str | None
+    provider_manager: ProviderManager,
+    prompt: str,
+    intent: str,
+    expected_location: str | None,
 ) -> None:
-    selection = select_tools(_with_intent(prompt, intent), "WEATHER")
+    rationale, requests = select_tools(
+        _with_intent(prompt, intent), "WEATHER", provider_manager.get_tools("weather")
+    )
 
-    assert len(selection.tools) == 1
-    call = selection.tools[0]
-    assert call.tool_name == "get_current_weather"
+    assert rationale.strip()
+    assert len(requests) == 1
+    call = requests[0]
+    assert isinstance(call, ToolRequest)
+    assert call.tool_name == "get_weather_by_location"
+    location = call.args.get("location")
     if expected_location is None:
-        assert call.location in (None, "")
+        assert location in (None, "")
     else:
-        assert call.location is not None
-        assert expected_location.lower() in call.location.lower()
+        assert location is not None
+        assert expected_location.lower() in location.lower()
 
 
 @pytest.mark.parametrize(
     ("prompt", "intent", "expected_tool", "expected_query"),
     [
-        ("What is the population of Paris?", "get_population_of_paris", "get_city_info", "Paris"),
+        (
+            "What is the population of Paris?",
+            "get_population_of_paris",
+            "get_city_info",
+            "Paris",
+        ),
         ("Where is Tokyo located?", "locate_tokyo", "get_city_info", "Tokyo"),
-        ("What is the capital of Japan?", "get_capital_of_japan", "get_country_info", "Japan"),
+        (
+            "What is the capital of Japan?",
+            "get_capital_of_japan",
+            "get_country_info",
+            "Japan",
+        ),
         # ("Ano ang capital ng Philippines?", "get_capital_of_philippines", "get_country_info", "Philippines"),
     ],
 )
 def test_select_geography_tool(
-    prompt: str, intent: str, expected_tool: str, expected_query: str
+    provider_manager: ProviderManager,
+    prompt: str,
+    intent: str,
+    expected_tool: str,
+    expected_query: str,
 ) -> None:
-    selection = select_tools(_with_intent(prompt, intent), "GEOGRAPHY")
+    rationale, requests = select_tools(
+        _with_intent(prompt, intent),
+        "GEOGRAPHY",
+        provider_manager.get_tools("geography"),
+    )
 
-    assert len(selection.tools) >= 1
-    matching = [call for call in selection.tools if call.tool_name == expected_tool]
-    assert matching, f"Expected {expected_tool}, got {selection.tools}"
-    assert expected_query.lower() in matching[0].query.lower()
+    assert rationale.strip()
+    assert len(requests) >= 1
+    matching = [call for call in requests if call.tool_name == expected_tool]
+    assert matching, f"Expected {expected_tool}, got {requests}"
+    query = matching[0].args.get("query")
+    assert query is not None
+    assert expected_query.lower() in query.lower()
 
 
 @pytest.mark.parametrize(
     ("query", "domain"),
     [
-        ("Tell me a joke. (Intent: tell a joke)", "TIME"),
-        ("What is the weather in Manila? (Intent: get weather in manila)", "TIME"),
-        ("What time is it? (Intent: get current time)", "WEATHER"),
-        ("Hello, good morning! (Intent: greet user)", "GEOGRAPHY"),
+        ("Tell me a joke. (Intent: tell a joke)", "time"),
+        ("What is the weather in Manila? (Intent: get weather in manila)", "time"),
+        ("What time is it? (Intent: get current time)", "weather"),
+        ("Hello, good morning! (Intent: greet user)", "geography"),
     ],
 )
-def test_out_of_domain_query_returns_no_tools(query: str, domain: str) -> None:
-    selection = select_tools(query, domain)
+def test_out_of_domain_query_returns_no_tools(
+    provider_manager: ProviderManager, query: str, domain: str
+) -> None:
+    _rationale, requests = select_tools(
+        query, domain.upper(), provider_manager.get_tools(domain)
+    )
 
-    assert selection.tools == []
+    assert requests == []
 
 
 def test_unpopulated_domain_returns_empty_list() -> None:
-    assert select_tools("Check docker containers (Intent: check docker)", "HOMELAB") == []
+    rationale, requests = select_tools(
+        "Check docker containers (Intent: check docker)", "HOMELAB", []
+    )
+
+    assert rationale == "No tools to select from."
+    assert requests == []

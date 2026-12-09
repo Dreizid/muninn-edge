@@ -2,7 +2,7 @@ import zoneinfo
 from datetime import datetime
 
 from butler.models.models import BaseToolOutput
-from butler.tools.geography import CityInfo, place_service
+from butler.tools.geography.place import CityInfo, place_service
 
 # TO DO: Extract this to a central config file
 USER_TIMEZONE = "Asia/Manila"
@@ -32,6 +32,7 @@ class TimeInfo(BaseToolOutput):
         )
 
 
+# TO DO: Remove transcending boundaries; strictly get the time for the specified location and keep location resolution in the provider.
 def get_current_time(location: str | None = None) -> TimeInfo:
     """
     Gets the current time and date. Use this tool whenever the user asks for the time.

@@ -10,6 +10,7 @@ requires-python = ">=3.13"
 dependencies = [
     "httpx>=0.28.1",
     "kokoro-onnx>=0.6.1",
+    "muninn-spec",
     "numpy>=2.5.4",
     "ollama>=0.6.3",
     "pydantic>=2.14.2",
@@ -27,4 +28,8 @@ build-backend = "uv_build"
 [tool.pytest.ini_options]
 markers = [
     "slm: tests that invoke the local Ollama SLM",
+    "hard: harder edge-case and stress tests kept separate from the base suite",
 ]
+
+[tool.uv.sources]
+muninn-spec = { git = "https://github.com/Dreizid/muninn-spec.git" }
