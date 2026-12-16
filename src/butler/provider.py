@@ -1,3 +1,5 @@
+import asyncio
+
 from muninn.spec import (
     DomainManifest,
     ToolDefinition,
@@ -12,17 +14,22 @@ class ProviderManager:
         self._raw_providers = providers
         self._tool_providers: dict[tuple[str, str], ToolProvider] = {}
         self._manifest: dict[str, DomainManifest] = {}
-        self.refresh()
 
-    def refresh(self) -> None:
+    async def refresh(self) -> None:
         active_tool_providers: dict[tuple[str, str], ToolProvider] = {}
         active_manifest: dict[str, DomainManifest] = {}
 
-        for provider in self._raw_providers:
-            if not provider.is_available():
-                continue
+        availability_flags = await asyncio.gather(
+            *(p.is_available() for p in self._raw_providers)
+        )
+        available_providers = [
+            p for p, is_up in zip(self._raw_providers, availability_flags) if is_up
+        ]
+        manifests = await asyncio.gather(
+            *(p.get_manifest() for p in available_providers)
+        )
 
-            manifest = provider.get_manifest()
+        for provider, manifest in zip(available_providers, manifests):
             domain = manifest.name
 
             for tool in manifest.tools:
@@ -47,7 +54,7 @@ class ProviderManager:
         manifest = self._manifest.get(domain.lower().strip())
         return manifest.tools if manifest else []
 
-    def execute(self, domain: str, request: ToolRequest) -> ToolResponse:
+    async def execute(self, domain: str, request: ToolRequest) -> ToolResponse:
         route_key = self._get_route_key(domain, request.tool_name)
         provider = self._tool_providers.get(route_key)
         if provider is None:
@@ -55,12 +62,14 @@ class ProviderManager:
                 success=False,
                 error=f"Tool '{request.tool_name}' in domain '{domain}' is unknown or unavailable.",
             )
-        return provider.execute(request)
+        return await provider.execute(request)
 
-    def add_provider(self, provider: ToolProvider, auto_refresh: bool = True) -> None:
+    async def add_provider(
+        self, provider: ToolProvider, auto_refresh: bool = True
+    ) -> None:
         self._raw_providers.append(provider)
         if auto_refresh:
-            self.refresh()
+            await self.refresh()
 
     @staticmethod
     def _get_route_key(domain: str, tool_name: str) -> tuple[str, str]:
