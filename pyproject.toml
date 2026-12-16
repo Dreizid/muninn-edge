@@ -15,6 +15,7 @@ dependencies = [
     "ollama>=0.6.3",
     "pydantic>=2.14.2",
     "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
     "sounddevice>=0.5.6",
 ]
 
@@ -26,10 +27,12 @@ requires = ["uv_build>=0.13.1,<0.14.0"]
 build-backend = "uv_build"
 
 [tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 markers = [
     "slm: tests that invoke the local Ollama SLM",
     "hard: harder edge-case and stress tests kept separate from the base suite",
 ]
 
 [tool.uv.sources]
-muninn-spec = { git = "https://github.com/Dreizid/muninn-spec.git" }
+muninn-spec = { git = "https://github.com/Dreizid/muninn-spec.git", tag = "v0.2.0"}
