@@ -52,8 +52,8 @@ def test_place_service_resolve_falls_back_from_country_to_capital() -> None:
     assert resolved.timezone == "Asia/Seoul"
 
 
-def test_time_provider_resolves_country_name_to_capital_timezone() -> None:
-    response = time_provider.execute(
+async def test_time_provider_resolves_country_name_to_capital_timezone() -> None:
+    response = await time_provider.execute(
         ToolRequest(tool_name="get_current_time", args={"location": "South Korea"})
     )
 
@@ -62,8 +62,8 @@ def test_time_provider_resolves_country_name_to_capital_timezone() -> None:
     assert response.result["timezone"] == "Asia/Seoul"
 
 
-def test_geography_provider_disambiguates_london_canada() -> None:
-    response = geography_provider.execute(
+async def test_geography_provider_disambiguates_london_canada() -> None:
+    response = await geography_provider.execute(
         ToolRequest(
             tool_name="get_city_info", args={"query": "London", "country_code": "CA"}
         )
@@ -74,15 +74,15 @@ def test_geography_provider_disambiguates_london_canada() -> None:
     assert response.result["timezone"] == "America/Toronto"
 
 
-def test_weather_provider_catches_http_failure_cleanly(
+async def test_weather_provider_catches_http_failure_cleanly(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def raise_timeout(*args, **kwargs) -> WeatherInfo:
+    async def raise_timeout(*args, **kwargs) -> WeatherInfo:
         raise httpx.ReadTimeout("Open-Meteo timed out")
 
     monkeypatch.setattr(weather_provider_module, "get_current_weather", raise_timeout)
 
-    response = weather_provider.execute(
+    response = await weather_provider.execute(
         ToolRequest(tool_name="get_weather_by_location", args={"location": "Tokyo"})
     )
 
@@ -91,41 +91,50 @@ def test_weather_provider_catches_http_failure_cleanly(
     assert "ReadTimeout" in response.error
 
 
-def test_provider_manager_refresh_is_atomic_on_duplicate_domain_error() -> None:
+async def test_provider_manager_refresh_is_atomic_on_duplicate_domain_error() -> None:
+    async def ok_handler(call: BoomArgs) -> ToolResponse:
+        return ToolResponse(
+            result={"value": call.value}, context_prompt=call.value, success=True
+        )
+
+    async def other_handler(call: BoomArgs) -> ToolResponse:
+        return ToolResponse(result={}, success=True)
+
     first = LocalDomainProvider(domain="ALPHA", description="First alpha")
     first.register(
         name="ok_tool",
         description="Always works",
         arg_schema=BoomArgs,
-        handler=lambda call: ToolResponse(
-            result={"value": call.value}, context_prompt=call.value, success=True
-        ),
+        handler=ok_handler,
     )
     duplicate = LocalDomainProvider(domain="alpha", description="Duplicate alpha")
     duplicate.register(
         name="other_tool",
         description="Conflicts on domain",
         arg_schema=BoomArgs,
-        handler=lambda call: ToolResponse(result={}, success=True),
+        handler=other_handler,
     )
 
     manager = ProviderManager([first])
+    await manager.refresh()
     assert [m.name for m in manager.get_domains()] == ["alpha"]
 
     with pytest.raises(ValueError, match="Duplicate domain"):
-        manager.add_provider(duplicate, auto_refresh=True)
+        await manager.add_provider(duplicate, auto_refresh=True)
 
     # Prior working state must remain intact even after a failed refresh.
     assert [m.name for m in manager.get_domains()] == ["alpha"]
-    resp = manager.execute("alpha", ToolRequest(tool_name="ok_tool", args={"value": "hi"}))
+    resp = await manager.execute(
+        "alpha", ToolRequest(tool_name="ok_tool", args={"value": "hi"})
+    )
     assert resp.success is True
     assert resp.result == {"value": "hi"}
 
 
-def test_provider_manager_isolates_handler_exceptions() -> None:
+async def test_provider_manager_isolates_handler_exceptions() -> None:
     faulty = LocalDomainProvider(domain="FAULTY", description="Faulty provider")
 
-    def explode(call: BoomArgs) -> ToolResponse:
+    async def explode(call: BoomArgs) -> ToolResponse:
         raise RuntimeError(f"boom: {call.value}")
 
     faulty.register(
@@ -135,8 +144,11 @@ def test_provider_manager_isolates_handler_exceptions() -> None:
         handler=explode,
     )
     manager = ProviderManager([faulty])
+    await manager.refresh()
 
-    resp = manager.execute("FAULTY", ToolRequest(tool_name="explode", args={"value": "x"}))
+    resp = await manager.execute(
+        "FAULTY", ToolRequest(tool_name="explode", args={"value": "x"})
+    )
 
     assert resp.success is False
     assert resp.error is not None

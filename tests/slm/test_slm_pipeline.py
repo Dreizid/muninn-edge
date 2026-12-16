@@ -1,5 +1,8 @@
+import asyncio
+
 import pytest
 from muninn.spec import ToolRequest
+from ollama import AsyncClient
 
 from butler.provider import ProviderManager
 from butler.router import GENERAL_DOMAIN, intent_router
@@ -10,25 +13,31 @@ pytestmark = pytest.mark.slm
 NON_TOOL_DOMAINS = {GENERAL_DOMAIN}
 
 
-def _route_and_select(
+async def _route_and_select(
     manager: ProviderManager,
+    client: AsyncClient,
     prompt: str,
     chat_history: list[dict] | None = None,
     active_goal: str | None = None,
 ):
     """Mirror main.py's SLM routing -> tool-selection handoff without executing tools."""
-    router_resp = intent_router(
-        chat_history or [], active_goal, prompt, manager.get_domains()
+    router_resp = await intent_router(
+        chat_history or [], active_goal, prompt, manager.get_domains(), client=client
     )
     selected: list[tuple[str, ToolRequest]] = []
     unique_active_domains = list(
         dict.fromkeys(d for d in router_resp.domain if d not in NON_TOOL_DOMAINS)
     )
-    for domain in unique_active_domains:
-        tool_query = f"{prompt} (Intent: {router_resp.user_intent.replace('_', ' ')})"
-        _rationale, requests = select_tools(
-            tool_query, domain.upper(), manager.get_tools(domain)
+    tool_query = f"{prompt} (Intent: {router_resp.user_intent.replace('_', ' ')})"
+    selections = await asyncio.gather(
+        *(
+            select_tools(
+                tool_query, domain.upper(), manager.get_tools(domain), client=client
+            )
+            for domain in unique_active_domains
         )
+    )
+    for domain, (_rationale, requests) in zip(unique_active_domains, selections):
         selected.extend((domain, req) for req in requests)
     return router_resp, selected
 
@@ -49,14 +58,17 @@ def _route_and_select(
         # ("Umuulan ba ngayon?", "weather", "get_weather_by_location", None),
     ],
 )
-def test_single_turn_pipeline(
+async def test_single_turn_pipeline(
     provider_manager: ProviderManager,
+    ollama_client: AsyncClient,
     prompt: str,
     expected_domain: str,
     expected_tool: str,
     expected_location: str | None,
 ) -> None:
-    router_resp, selected = _route_and_select(provider_manager, prompt)
+    router_resp, selected = await _route_and_select(
+        provider_manager, ollama_client, prompt
+    )
 
     assert expected_domain in router_resp.domain
     matching = [req for _domain, req in selected if req.tool_name == expected_tool]
@@ -69,9 +81,11 @@ def test_single_turn_pipeline(
         assert expected_location.lower() in location.lower()
 
 
-def test_geography_pipeline(provider_manager: ProviderManager) -> None:
-    router_resp, selected = _route_and_select(
-        provider_manager, "What is the capital of Japan?"
+async def test_geography_pipeline(
+    provider_manager: ProviderManager, ollama_client: AsyncClient
+) -> None:
+    router_resp, selected = await _route_and_select(
+        provider_manager, ollama_client, "What is the capital of Japan?"
     )
 
     assert "geography" in router_resp.domain
@@ -82,12 +96,13 @@ def test_geography_pipeline(provider_manager: ProviderManager) -> None:
     )
 
 
-def test_followup_pronoun_resolves_location_for_tool_selector(
-    provider_manager: ProviderManager,
+async def test_followup_pronoun_resolves_location_for_tool_selector(
+    provider_manager: ProviderManager, ollama_client: AsyncClient
 ) -> None:
     history = [{"role": "user", "content": "What time is it in Manila?"}]
-    router_resp, selected = _route_and_select(
+    router_resp, selected = await _route_and_select(
         provider_manager,
+        ollama_client,
         prompt="How about the weather there?",
         chat_history=history,
         active_goal="get_time_in_manila",
@@ -103,29 +118,31 @@ def test_followup_pronoun_resolves_location_for_tool_selector(
     )
 
 
-def test_conversation_prompt_selects_no_tools(
-    provider_manager: ProviderManager,
+async def test_conversation_prompt_selects_no_tools(
+    provider_manager: ProviderManager, ollama_client: AsyncClient
 ) -> None:
-    # router_resp, selected = _route_and_select(provider_manager, "Kamusta ka ngayon?")
-    router_resp, selected = _route_and_select(
-        provider_manager, "Hey there, how are you doing?"
+    # router_resp, selected = await _route_and_select(provider_manager, ollama_client, "Kamusta ka ngayon?")
+    router_resp, selected = await _route_and_select(
+        provider_manager, ollama_client, "Hey there, how are you doing?"
     )
 
     assert GENERAL_DOMAIN in router_resp.domain
     assert selected == []
 
 
-def test_pipeline_tool_request_executes_cleanly(
-    provider_manager: ProviderManager,
+async def test_pipeline_tool_request_executes_cleanly(
+    provider_manager: ProviderManager, ollama_client: AsyncClient
 ) -> None:
-    router_resp, selected = _route_and_select(
-        provider_manager, "What is the capital of Japan?"
+    router_resp, selected = await _route_and_select(
+        provider_manager, ollama_client, "What is the capital of Japan?"
     )
 
     assert "geography" in router_resp.domain
     assert selected, f"Expected at least one selected tool, got none (intent={router_resp})"
 
-    responses = [provider_manager.execute(domain, req) for domain, req in selected]
+    responses = await asyncio.gather(
+        *(provider_manager.execute(domain, req) for domain, req in selected)
+    )
     assert any(
         resp.success and resp.context_prompt and "Tokyo" in resp.context_prompt
         for resp in responses

@@ -3,8 +3,8 @@ from muninn.spec import ToolRequest
 from butler.tools.geography import geography_provider
 
 
-def test_geography_provider_manifest() -> None:
-    manifest = geography_provider.get_manifest()
+async def test_geography_provider_manifest() -> None:
+    manifest = await geography_provider.get_manifest()
 
     assert manifest.name == "geography"
     assert {tool.name for tool in manifest.tools} == {
@@ -13,8 +13,8 @@ def test_geography_provider_manifest() -> None:
     }
 
 
-def test_get_city_info_success() -> None:
-    response = geography_provider.execute(
+async def test_get_city_info_success() -> None:
+    response = await geography_provider.execute(
         ToolRequest(
             tool_name="get_city_info", args={"query": "Paris", "country_code": "FR"}
         )
@@ -27,8 +27,8 @@ def test_get_city_info_success() -> None:
     assert "City: Paris (FR)" in response.context_prompt
 
 
-def test_get_city_info_not_found() -> None:
-    response = geography_provider.execute(
+async def test_get_city_info_not_found() -> None:
+    response = await geography_provider.execute(
         ToolRequest(tool_name="get_city_info", args={"query": "NonexistentCityXYZ"})
     )
 
@@ -37,8 +37,8 @@ def test_get_city_info_not_found() -> None:
     assert "NonexistentCityXYZ" in response.error
 
 
-def test_get_city_info_missing_required_arg() -> None:
-    response = geography_provider.execute(
+async def test_get_city_info_missing_required_arg() -> None:
+    response = await geography_provider.execute(
         ToolRequest(tool_name="get_city_info", args={})
     )
 
@@ -46,8 +46,8 @@ def test_get_city_info_missing_required_arg() -> None:
     assert response.error is not None
 
 
-def test_get_country_info_success() -> None:
-    response = geography_provider.execute(
+async def test_get_country_info_success() -> None:
+    response = await geography_provider.execute(
         ToolRequest(tool_name="get_country_info", args={"query": "Japan"})
     )
 
@@ -60,8 +60,8 @@ def test_get_country_info_success() -> None:
     assert "Capital: Tokyo" in response.context_prompt
 
 
-def test_get_country_info_not_found() -> None:
-    response = geography_provider.execute(
+async def test_get_country_info_not_found() -> None:
+    response = await geography_provider.execute(
         ToolRequest(tool_name="get_country_info", args={"query": "Atlantis"})
     )
 

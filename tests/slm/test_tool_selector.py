@@ -1,5 +1,6 @@
 import pytest
 from muninn.spec import ToolRequest
+from ollama import AsyncClient
 
 from butler.provider import ProviderManager
 from butler.tool_selector import select_tools
@@ -21,14 +22,18 @@ def _with_intent(prompt: str, intent: str) -> str:
         # ("Anong oras na sa Manila?", "get_time_in_manila", "Manila"),
     ],
 )
-def test_select_time_tool(
+async def test_select_time_tool(
     provider_manager: ProviderManager,
+    ollama_client: AsyncClient,
     prompt: str,
     intent: str,
     expected_location: str | None,
 ) -> None:
-    rationale, requests = select_tools(
-        _with_intent(prompt, intent), "TIME", provider_manager.get_tools("time")
+    rationale, requests = await select_tools(
+        _with_intent(prompt, intent),
+        "TIME",
+        provider_manager.get_tools("time"),
+        client=ollama_client,
     )
 
     assert rationale.strip()
@@ -53,14 +58,18 @@ def test_select_time_tool(
         # ("Kamusta panahon sa Cebu?", "get_weather_in_cebu", "Cebu"),
     ],
 )
-def test_select_weather_tool(
+async def test_select_weather_tool(
     provider_manager: ProviderManager,
+    ollama_client: AsyncClient,
     prompt: str,
     intent: str,
     expected_location: str | None,
 ) -> None:
-    rationale, requests = select_tools(
-        _with_intent(prompt, intent), "WEATHER", provider_manager.get_tools("weather")
+    rationale, requests = await select_tools(
+        _with_intent(prompt, intent),
+        "WEATHER",
+        provider_manager.get_tools("weather"),
+        client=ollama_client,
     )
 
     assert rationale.strip()
@@ -95,17 +104,19 @@ def test_select_weather_tool(
         # ("Ano ang capital ng Philippines?", "get_capital_of_philippines", "get_country_info", "Philippines"),
     ],
 )
-def test_select_geography_tool(
+async def test_select_geography_tool(
     provider_manager: ProviderManager,
+    ollama_client: AsyncClient,
     prompt: str,
     intent: str,
     expected_tool: str,
     expected_query: str,
 ) -> None:
-    rationale, requests = select_tools(
+    rationale, requests = await select_tools(
         _with_intent(prompt, intent),
         "GEOGRAPHY",
         provider_manager.get_tools("geography"),
+        client=ollama_client,
     )
 
     assert rationale.strip()
@@ -126,19 +137,30 @@ def test_select_geography_tool(
         ("Hello, good morning! (Intent: greet user)", "geography"),
     ],
 )
-def test_out_of_domain_query_returns_no_tools(
-    provider_manager: ProviderManager, query: str, domain: str
+async def test_out_of_domain_query_returns_no_tools(
+    provider_manager: ProviderManager,
+    ollama_client: AsyncClient,
+    query: str,
+    domain: str,
 ) -> None:
-    _rationale, requests = select_tools(
-        query, domain.upper(), provider_manager.get_tools(domain)
+    _rationale, requests = await select_tools(
+        query,
+        domain.upper(),
+        provider_manager.get_tools(domain),
+        client=ollama_client,
     )
 
     assert requests == []
 
 
-def test_unpopulated_domain_returns_empty_list() -> None:
-    rationale, requests = select_tools(
-        "Check docker containers (Intent: check docker)", "HOMELAB", []
+async def test_unpopulated_domain_returns_empty_list(
+    ollama_client: AsyncClient,
+) -> None:
+    rationale, requests = await select_tools(
+        "Check docker containers (Intent: check docker)",
+        "HOMELAB",
+        [],
+        client=ollama_client,
     )
 
     assert rationale == "No tools to select from."

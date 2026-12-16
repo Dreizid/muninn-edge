@@ -1,22 +1,24 @@
 import pytest
 from muninn.spec import ToolRequest
 
-from butler.tools.weather import weather_provider
 from butler.tools.weather import provider as weather_provider_module
+from butler.tools.weather import weather_provider
 from butler.tools.weather.weather import WeatherInfo, _map_weather_code
 
 
-def test_weather_provider_manifest() -> None:
-    manifest = weather_provider.get_manifest()
+async def test_weather_provider_manifest() -> None:
+    manifest = await weather_provider.get_manifest()
 
     assert manifest.name == "weather"
     assert [tool.name for tool in manifest.tools] == ["get_weather_by_location"]
 
 
-def test_get_weather_by_location_city(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_get_weather_by_location_city(monkeypatch: pytest.MonkeyPatch) -> None:
     captured: dict[str, object] = {}
 
-    def fake_get_current_weather(lat: float, lon: float, timezone: str = "auto") -> WeatherInfo:
+    async def fake_get_current_weather(
+        lat: float, lon: float, timezone: str = "auto"
+    ) -> WeatherInfo:
         captured.update({"lat": lat, "lon": lon, "timezone": timezone})
         return WeatherInfo(temp_c=22.5, feels_like_c=21.0, condition="Clear sky")
 
@@ -24,7 +26,7 @@ def test_get_weather_by_location_city(monkeypatch: pytest.MonkeyPatch) -> None:
         weather_provider_module, "get_current_weather", fake_get_current_weather
     )
 
-    response = weather_provider.execute(
+    response = await weather_provider.execute(
         ToolRequest(tool_name="get_weather_by_location", args={"location": "Tokyo"})
     )
 
@@ -36,12 +38,14 @@ def test_get_weather_by_location_city(monkeypatch: pytest.MonkeyPatch) -> None:
     assert response.context_prompt == "22.5°C (feels like 21.0°C), Clear sky"
 
 
-def test_get_weather_by_location_defaults_to_local(
+async def test_get_weather_by_location_defaults_to_local(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     called = False
 
-    def fake_get_current_weather(lat: float, lon: float, timezone: str = "auto") -> WeatherInfo:
+    async def fake_get_current_weather(
+        lat: float, lon: float, timezone: str = "auto"
+    ) -> WeatherInfo:
         nonlocal called
         called = True
         return WeatherInfo(temp_c=30.0, feels_like_c=33.0, condition="Partly cloudy")
@@ -50,7 +54,7 @@ def test_get_weather_by_location_defaults_to_local(
         weather_provider_module, "get_current_weather", fake_get_current_weather
     )
 
-    response = weather_provider.execute(
+    response = await weather_provider.execute(
         ToolRequest(tool_name="get_weather_by_location", args={})
     )
 
@@ -59,15 +63,15 @@ def test_get_weather_by_location_defaults_to_local(
     assert response.context_prompt == "30.0°C (feels like 33.0°C), Partly cloudy"
 
 
-def test_get_weather_by_location_unknown_city_returns_error(
+async def test_get_weather_by_location_unknown_city_returns_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def fail_if_called(*args, **kwargs):
+    async def fail_if_called(*args, **kwargs):
         raise AssertionError("get_current_weather should not be called for unknown city")
 
     monkeypatch.setattr(weather_provider_module, "get_current_weather", fail_if_called)
 
-    response = weather_provider.execute(
+    response = await weather_provider.execute(
         ToolRequest(
             tool_name="get_weather_by_location", args={"location": "NowhereCityXYZ"}
         )

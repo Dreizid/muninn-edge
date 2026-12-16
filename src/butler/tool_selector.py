@@ -1,7 +1,8 @@
+import asyncio
 import json
 
 from muninn.spec import ToolDefinition, ToolRequest
-from ollama import chat
+from ollama import AsyncClient
 from pydantic import BaseModel, Field
 
 
@@ -22,7 +23,9 @@ def _build_intent_schema(tools: list[ToolDefinition]) -> dict:
     return schema
 
 
-def select_tools(chat_history: str, domain: str, tools: list[ToolDefinition]):
+async def select_tools(
+    chat_history: str, domain: str, tools: list[ToolDefinition], client: AsyncClient
+):
     if not tools:
         return "No tools to select from.", []
 
@@ -43,7 +46,7 @@ def select_tools(chat_history: str, domain: str, tools: list[ToolDefinition]):
         f"6. Only return an empty list if NO tool below can help with the '{domain}' portion.\n\n"
         f"AVAILABLE TOOLS:\n{tool_specs}"
     )
-    response = chat(
+    response = await client.chat(
         model="qwen2.5:3b-instruct",
         messages=[
             {"role": "system", "content": system_prompt},
@@ -61,14 +64,19 @@ def select_tools(chat_history: str, domain: str, tools: list[ToolDefinition]):
         if tool not in tool_map:
             continue
         selected_defs.append(tool_map[tool])
-    requests = []
-    for definition in selected_defs:
-        requests.append(generate_args(chat_history, tool=definition))
+    requests = list(
+        await asyncio.gather(
+            *(
+                generate_args(chat_history, tool=definition, client=client)
+                for definition in selected_defs
+            )
+        )
+    )
 
     return decision.rationale, requests
 
 
-def generate_args(prompt: str, tool: ToolDefinition):
+async def generate_args(prompt: str, tool: ToolDefinition, client: AsyncClient):
     properties = tool.arg_schema.get("properties", {})
     required = set(tool.arg_schema.get("required", []))
     param_lines = [
@@ -92,7 +100,7 @@ def generate_args(prompt: str, tool: ToolDefinition):
         f"5. If an optional parameter is not mentioned, omit it or set it to null as allowed by the schema.\n"
     )
 
-    response = chat(
+    response = await client.chat(
         model="qwen2.5:3b-instruct",
         messages=[
             {"role": "system", "content": system_prompt},
