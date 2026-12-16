@@ -1,5 +1,5 @@
 from muninn.spec import DomainManifest
-from ollama import chat
+from ollama import AsyncClient
 from pydantic import BaseModel, Field
 
 GENERAL_DOMAIN = "conversational"
@@ -89,11 +89,12 @@ def _build_intent_schema(domains: list[DomainManifest]) -> dict:
     return schema
 
 
-def intent_router(
+async def intent_router(
     chat_history: list,
     active_goal: str | None,
     current_prompt: str,
     domains: list[DomainManifest],
+    client: AsyncClient,
 ):
     recent_user_turns = [
         msg["content"] for msg in chat_history if msg.get("role") == "user"
@@ -110,7 +111,7 @@ def intent_router(
         f'Current Message to Route:\n"{current_prompt}"'
     )
 
-    response = chat(
+    response = await client.chat(
         model="qwen2.5:3b-instruct",
         messages=[
             {"role": "system", "content": _build_system_prompt(domains)},
