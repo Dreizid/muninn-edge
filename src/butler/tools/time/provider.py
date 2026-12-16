@@ -20,7 +20,7 @@ class GetTimeArgs(BaseModel):
     )
 
 
-def get_current_time_tool(call: GetTimeArgs) -> ToolResponse:
+async def get_current_time_tool(call: GetTimeArgs) -> ToolResponse:
     location: str = settings.default_location
     timezone: str = settings.default_timezone
 

@@ -25,7 +25,7 @@ class GetCityInfoArgs(BaseModel):
     )
 
 
-def get_city_info_tool(call: GetCityInfoArgs) -> ToolResponse:
+async def get_city_info_tool(call: GetCityInfoArgs) -> ToolResponse:
     """Thin adapter connecting the validated LLM schema to the core Python API."""
     output = place_service.resolve_city(
         query=call.query, country_code=call.country_code
@@ -56,7 +56,7 @@ class GetCountryInfoArgs(BaseModel):
     query: str = Field(description='Exact country name only (e.g., "Japan", "Brazil").')
 
 
-def get_country_info_tool(call: GetCountryInfoArgs) -> ToolResponse:
+async def get_country_info_tool(call: GetCountryInfoArgs) -> ToolResponse:
     output = place_service.resolve_country(call.query)
     if not output:
         return ToolResponse(

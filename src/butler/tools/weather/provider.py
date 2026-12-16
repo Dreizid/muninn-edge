@@ -18,13 +18,13 @@ class GetWeatherArgs(BaseModel):
     )
 
 
-def get_current_weather_tool(call: GetWeatherArgs) -> ToolResponse:
+async def get_current_weather_tool(call: GetWeatherArgs) -> ToolResponse:
     coords = place_service.resolve(call.location or settings.default_location)
     if not coords:
         return ToolResponse(
             success=False, error=f"Could not find location: {call.location}"
         )
-    info = get_current_weather(coords.latitude, coords.longitude, coords.timezone)
+    info = await get_current_weather(coords.latitude, coords.longitude, coords.timezone)
     return ToolResponse(
         result=info.model_dump(), context_prompt=info.to_context_str(), success=True
     )

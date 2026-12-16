@@ -1,4 +1,3 @@
-import http
 from typing import Any
 
 import httpx
@@ -21,7 +20,7 @@ BASE_URL = "https://api.open-meteo.com/v1/forecast"
 TIMEOUT = 5.0
 
 
-def get_current_weather(
+async def get_current_weather(
     lat: float,
     lon: float,
     timezone: str = "auto",
@@ -38,8 +37,8 @@ def get_current_weather(
         "current": ",".join(fields),
     }
 
-    with httpx.Client(base_url=BASE_URL, timeout=TIMEOUT) as client:
-        response = client.get("", params=params)
+    async with httpx.AsyncClient(base_url=BASE_URL, timeout=TIMEOUT) as client:
+        response = await client.get("", params=params)
         response.raise_for_status()
 
     current: dict[str, Any] = response.json()["current"]
