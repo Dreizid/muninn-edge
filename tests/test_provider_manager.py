@@ -30,14 +30,14 @@ class ToggleProvider(ToolProvider):
         self.available = available
         self.executed: list[ToolRequest] = []
 
-    def get_manifest(self) -> DomainManifest:
+    async def get_manifest(self) -> DomainManifest:
         return DomainManifest(
             name=self._domain,
             description=f"Test domain {self._domain}",
             tools=self._tools,
         )
 
-    def execute(self, request: ToolRequest) -> ToolResponse:
+    async def execute(self, request: ToolRequest) -> ToolResponse:
         self.executed.append(request)
         return ToolResponse(
             result={"echo": request.args},
@@ -45,14 +45,14 @@ class ToggleProvider(ToolProvider):
             success=True,
         )
 
-    def is_available(self) -> bool:
+    async def is_available(self) -> bool:
         return self.available
 
 
 def _make_local_provider(domain: str, tool_name: str = "echo") -> LocalDomainProvider:
     provider = LocalDomainProvider(domain=domain, description=f"{domain} description")
 
-    def _handler(call: EchoArgs) -> ToolResponse:
+    async def _handler(call: EchoArgs) -> ToolResponse:
         return ToolResponse(
             result={"message": call.message},
             context_prompt=f"Echo: {call.message}",
@@ -68,7 +68,7 @@ def _make_local_provider(domain: str, tool_name: str = "echo") -> LocalDomainPro
     return provider
 
 
-def test_registers_only_available_providers() -> None:
+async def test_registers_only_available_providers() -> None:
     active = _make_local_provider("ALPHA")
     offline = ToggleProvider(
         domain="BETA",
@@ -77,30 +77,34 @@ def test_registers_only_available_providers() -> None:
     )
 
     manager = ProviderManager([active, offline])
+    await manager.refresh()
 
     domain_names = [m.name for m in manager.get_domains()]
     assert domain_names == ["alpha"]
     assert [t.name for t in manager.get_tools("alpha")] == ["echo"]
 
 
-def test_get_tools_is_case_and_whitespace_insensitive() -> None:
+async def test_get_tools_is_case_and_whitespace_insensitive() -> None:
     manager = ProviderManager([_make_local_provider("ALPHA")])
+    await manager.refresh()
 
     tools = manager.get_tools("  ALPHA  ")
     assert len(tools) == 1
     assert tools[0].name == "echo"
 
 
-def test_get_tools_returns_empty_for_unknown_domain() -> None:
+async def test_get_tools_returns_empty_for_unknown_domain() -> None:
     manager = ProviderManager([_make_local_provider("ALPHA")])
+    await manager.refresh()
 
     assert manager.get_tools("missing") == []
 
 
-def test_execute_routes_case_insensitively() -> None:
+async def test_execute_routes_case_insensitively() -> None:
     manager = ProviderManager([_make_local_provider("ALPHA", tool_name="echo")])
+    await manager.refresh()
 
-    response = manager.execute(
+    response = await manager.execute(
         " ALPHA ", ToolRequest(tool_name="echo", args={"message": "hello"})
     )
 
@@ -109,17 +113,18 @@ def test_execute_routes_case_insensitively() -> None:
     assert response.context_prompt == "Echo: hello"
 
 
-def test_execute_returns_error_for_unknown_domain_or_tool() -> None:
+async def test_execute_returns_error_for_unknown_domain_or_tool() -> None:
     manager = ProviderManager([_make_local_provider("ALPHA", tool_name="echo")])
+    await manager.refresh()
 
-    unknown_tool_resp = manager.execute(
+    unknown_tool_resp = await manager.execute(
         "alpha", ToolRequest(tool_name="does_not_exist", args={})
     )
     assert unknown_tool_resp.success is False
     assert unknown_tool_resp.error is not None
     assert "does_not_exist" in unknown_tool_resp.error
 
-    unknown_domain_resp = manager.execute(
+    unknown_domain_resp = await manager.execute(
         "missing", ToolRequest(tool_name="echo", args={"message": "hi"})
     )
     assert unknown_domain_resp.success is False
@@ -127,15 +132,16 @@ def test_execute_returns_error_for_unknown_domain_or_tool() -> None:
     assert "missing" in unknown_domain_resp.error
 
 
-def test_duplicate_domain_raises_value_error() -> None:
+async def test_duplicate_domain_raises_value_error() -> None:
     first = _make_local_provider("ALPHA", tool_name="tool_one")
     second = _make_local_provider("alpha", tool_name="tool_two")
 
+    manager = ProviderManager([first, second])
     with pytest.raises(ValueError, match="Duplicate domain"):
-        ProviderManager([first, second])
+        await manager.refresh()
 
 
-def test_duplicate_tool_in_domain_raises_value_error() -> None:
+async def test_duplicate_tool_in_domain_raises_value_error() -> None:
     dup_provider = ToggleProvider(
         domain="ALPHA",
         tools=[
@@ -144,44 +150,50 @@ def test_duplicate_tool_in_domain_raises_value_error() -> None:
         ],
     )
 
+    manager = ProviderManager([dup_provider])
     with pytest.raises(ValueError, match="Duplicate tool"):
-        ProviderManager([dup_provider])
+        await manager.refresh()
 
 
-def test_add_provider_auto_refresh_and_deferred_refresh() -> None:
+async def test_add_provider_auto_refresh_and_deferred_refresh() -> None:
     manager = ProviderManager([])
     assert manager.get_domains() == []
 
     first = _make_local_provider("ALPHA")
-    manager.add_provider(first, auto_refresh=True)
+    await manager.add_provider(first, auto_refresh=True)
     assert [m.name for m in manager.get_domains()] == ["alpha"]
 
     second = _make_local_provider("BETA")
-    manager.add_provider(second, auto_refresh=False)
+    await manager.add_provider(second, auto_refresh=False)
     assert [m.name for m in manager.get_domains()] == ["alpha"]
 
-    manager.refresh()
+    await manager.refresh()
     assert [m.name for m in manager.get_domains()] == ["alpha", "beta"]
 
 
-def test_refresh_updates_availability_changes() -> None:
+async def test_refresh_updates_availability_changes() -> None:
     provider = ToggleProvider(
         domain="HOMELAB",
         tools=[ToolDefinition(name="toggle_lights", description="Toggle", arg_schema={})],
         available=False,
     )
     manager = ProviderManager([provider])
+    await manager.refresh()
     assert manager.get_domains() == []
 
     provider.available = True
-    manager.refresh()
+    await manager.refresh()
     assert [m.name for m in manager.get_domains()] == ["homelab"]
 
-    ok_resp = manager.execute("homelab", ToolRequest(tool_name="toggle_lights", args={}))
+    ok_resp = await manager.execute(
+        "homelab", ToolRequest(tool_name="toggle_lights", args={})
+    )
     assert ok_resp.success is True
 
     provider.available = False
-    manager.refresh()
+    await manager.refresh()
     assert manager.get_domains() == []
-    err_resp = manager.execute("homelab", ToolRequest(tool_name="toggle_lights", args={}))
+    err_resp = await manager.execute(
+        "homelab", ToolRequest(tool_name="toggle_lights", args={})
+    )
     assert err_resp.success is False

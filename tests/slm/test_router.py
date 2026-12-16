@@ -1,5 +1,6 @@
 import pytest
 from muninn.spec import DomainManifest
+from ollama import AsyncClient
 
 from butler.router import GENERAL_DOMAIN, Intent, intent_router
 
@@ -26,11 +27,18 @@ pytestmark = pytest.mark.slm
         # ("Magandang umaga!", GENERAL_DOMAIN),
     ],
 )
-def test_single_turn_domain_classification(
-    domains: list[DomainManifest], prompt: str, expected_domain: str
+async def test_single_turn_domain_classification(
+    domains: list[DomainManifest],
+    ollama_client: AsyncClient,
+    prompt: str,
+    expected_domain: str,
 ) -> None:
-    result = intent_router(
-        chat_history=[], active_goal=None, current_prompt=prompt, domains=domains
+    result = await intent_router(
+        chat_history=[],
+        active_goal=None,
+        current_prompt=prompt,
+        domains=domains,
+        client=ollama_client,
     )
 
     assert isinstance(result, Intent)
@@ -39,15 +47,16 @@ def test_single_turn_domain_classification(
     assert expected_domain in result.domain
 
 
-def test_continuation_preserves_topic_and_updates_entity(
-    domains: list[DomainManifest],
+async def test_continuation_preserves_topic_and_updates_entity(
+    domains: list[DomainManifest], ollama_client: AsyncClient
 ) -> None:
     history = [{"role": "user", "content": "What time is it?"}]
-    result = intent_router(
+    result = await intent_router(
         chat_history=history,
         active_goal="get_current_time",
         current_prompt="How about in Japan?",
         domains=domains,
+        client=ollama_client,
     )
 
     assert result.is_new_topic is False
@@ -55,45 +64,56 @@ def test_continuation_preserves_topic_and_updates_entity(
     assert "japan" in result.user_intent.lower()
 
 
-def test_pronoun_resolution_from_recent_turn(domains: list[DomainManifest]) -> None:
+async def test_pronoun_resolution_from_recent_turn(
+    domains: list[DomainManifest], ollama_client: AsyncClient
+) -> None:
     history = [{"role": "user", "content": "What's the weather in Manila?"}]
-    result = intent_router(
+    result = await intent_router(
         chat_history=history,
         active_goal="get_weather_manila",
         current_prompt="What time is it there?",
         domains=domains,
+        client=ollama_client,
     )
 
     assert "time" in result.domain
     assert "manila" in result.user_intent.lower()
 
 
-def test_topic_switch_marks_new_topic(domains: list[DomainManifest]) -> None:
+async def test_topic_switch_marks_new_topic(
+    domains: list[DomainManifest], ollama_client: AsyncClient
+) -> None:
     history = [{"role": "user", "content": "What time is it in Tokyo?"}]
-    result = intent_router(
+    result = await intent_router(
         chat_history=history,
         active_goal="get_time_in_tokyo",
         current_prompt="What is the capital of Brazil?",
         domains=domains,
+        client=ollama_client,
     )
 
     assert result.is_new_topic is True
     assert "geography" in result.domain
 
 
-def test_multi_domain_query(domains: list[DomainManifest]) -> None:
-    result = intent_router(
+async def test_multi_domain_query(
+    domains: list[DomainManifest], ollama_client: AsyncClient
+) -> None:
+    result = await intent_router(
         chat_history=[],
         active_goal=None,
         current_prompt="What time is it in Tokyo and what is the weather there?",
         domains=domains,
+        client=ollama_client,
     )
 
     assert "time" in result.domain
     assert "weather" in result.domain
 
 
-def test_dynamic_domain_manifest_routing(domains: list[DomainManifest]) -> None:
+async def test_dynamic_domain_manifest_routing(
+    domains: list[DomainManifest], ollama_client: AsyncClient
+) -> None:
     homelab_manifest = DomainManifest(
         name="homelab",
         description="Control smart home devices, lights, switches, and home automation.",
@@ -101,11 +121,12 @@ def test_dynamic_domain_manifest_routing(domains: list[DomainManifest]) -> None:
     )
     extended_domains = [*domains, homelab_manifest]
 
-    result = intent_router(
+    result = await intent_router(
         chat_history=[],
         active_goal=None,
         current_prompt="Turn off the living room lights.",
         domains=extended_domains,
+        client=ollama_client,
     )
 
     assert isinstance(result, Intent)
